@@ -56,26 +56,26 @@ Use registries to construct objects from configuration.
 
 ### Basic Usage
 
-Define a registry in `zoo/registry.py`:
+Define a registry in `algo/registry.py`:
 
 ```python
 from todd.registries import Registry
 
 
-class AnimalRegistry(Registry):
+class RunnerRegistry(Registry):
     pass
 ```
 
-Register a class in `zoo/cat.py`:
+Register a class in `algo/Trainer.py`:
 
 ```python
-from .base import BaseAnimal
-from .registry import AnimalRegistry
+from .base import BaseRunner
+from .registry import RunnerRegistry
 
 
-@AnimalRegistry.register_('Maodie') # Alias is supported
-class Cat(BaseAnimal):
-
+# Allow multiple alias register, original name is included.
+@RunnerRegistry.register_('trainer','default_runner')
+class Trainer(BaseRunner):
     def __init__(self, name: str) -> None:
         self._name = name
 ```
@@ -83,9 +83,14 @@ class Cat(BaseAnimal):
 Define the object in `config.py`. The `type` value must match its registered name:
 
 ```python
-animal = dict(
-    type='Cat',
-    name='Mimi',
+runner1 = dict(
+	type='Trainer',
+	name='exp-1',
+)
+
+runner2 = dict(
+	type='default_runner',
+	name='exp-2',
 )
 ```
 
@@ -93,10 +98,15 @@ Import the module containing the registered class before building the object. Fo
 
 ```python
 from todd.configs import PyConfig
-from zoo.registry import AnimalRegistry
+from algo.registry import RunnerRegistry
 
 config = PyConfig.load('config.py')
-animal = AnimalRegistry.build(config.animal, name='mimi')
+
+# allow build time override
+runner1 = RunnerRegistry.build(config.runner1, name='mimi')
+runner2 = RunnerRegistry.build(config.runner2)
+print(type(animal2))
+# Cat
 ```
 
 Keyword arguments passed to `build()` override the corresponding configuration values.
@@ -131,7 +141,50 @@ Keep related registries in the same tree when relying on parent-registry lookup.
 
 ### `build_pre_hook`
 
-Implement `build_pre_hook` as a class method on a registered class when its dependencies need to be built before the class itself is instantiated. Keep the registries involved in the same registry tree.
+Implement `build_pre_hook` as a class method on a registered class when its dependencies need to be built or reorganized before the class itself is instantiated. Keep the registries involved in the same registry tree.
+
+Use `todd.registries.BuildPreHookMixin`.
+
+For example:
+
+Given `algo/registry.py`
+```python
+from todd.registries import Registry
+class RunnerRegistry(Registry):
+	pass
+
+class ModelRegistry(Registry):
+	pass
+```
+
+In `algo/trainer.py`：
+
+```python
+from todd.configs import Config
+from todd.registries import RegistryMeta, Item, BuildPreHookMixin
+
+from .registry import RunnerRegistry
+
+@RunnerRegistry.register_()
+class Trainer(BaseRunner, BuildPreHookMixin):
+	def __init__(self, name:str, model: BaseModel):
+		self._name = name
+		self._model = model
+	
+	@classmethod
+	def build_pre_hook(
+		cls,
+		config: Config,
+		registry: RegistryMeta,
+		item: Item,
+	) -> Config:
+		super().build_pre_hook(config, registry, item)
+		model_config = config.model
+		model = registry.build_or_return(model_config)
+		config.model = model
+		
+		return config
+```
 
 ## Logging
 
